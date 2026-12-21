@@ -61,6 +61,13 @@ h2{font-family:var(--disp);font-size:28px;font-weight:400;letter-spacing:.8px;ma
 .prize .who{font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .prize .st{font-size:11px;color:var(--dim)}
 .prize.live .st{color:var(--ball);font-weight:600}
+.prize{cursor:pointer;text-align:left;font:inherit;color:inherit;transition:box-shadow .15s,transform .15s}
+.prize:hover{transform:translateY(-1px)}
+.prize.sel{box-shadow:0 0 0 3px var(--ball)}
+.prize.champ.sel{box-shadow:0 0 0 3px #f6c453}
+.prize.off{opacity:.55;cursor:default;transform:none}
+.sttl{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:0 0 10px}
+.sttl small{font-family:var(--ui);font-size:14px;letter-spacing:0;color:var(--dim)}
 /* tables */
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 th{font-size:12px;font-weight:700;color:var(--dim);text-align:right;padding:8px 10px;border-bottom:2px solid var(--navy);white-space:nowrap;cursor:pointer;user-select:none;text-transform:uppercase;letter-spacing:.5px}
@@ -111,6 +118,10 @@ tbody tr:hover td{background:var(--panel2)}
 .compact td.l{padding-right:18px}
 .compact .grp td{padding-top:10px}
 td.heat{font-weight:700;text-align:center;min-width:64px}
+td.heat2{font-weight:700;text-align:center;min-width:62px;line-height:1.15}
+td.heat2 small{display:block;font-weight:500;font-size:11px;opacity:.85}
+th.c{text-align:center}
+.split.one{grid-template-columns:1fr}
 .dkey{display:flex;gap:18px;flex-wrap:wrap;font-size:12px;color:var(--dim);margin-bottom:12px}
 .dkey i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:-1px}
 .dkey .dv{border:2px solid var(--navy);background:#fff}.dkey .dp{background:var(--ball)}
@@ -156,8 +167,9 @@ h3.bw{font-family:var(--disp);font-size:22px;font-weight:400;letter-spacing:.6px
 <div class="notice" id="notice" hidden></div>
 <section id="pg-standings" class="page on">
   <h1>Standings</h1>
-  <p class="sub">Combined win % of each owner's three teams, all regular-season games. Point differential breaks ties.</p>
+  <p class="sub">Combined win % of each owner's three teams. Point differential breaks ties. Click a tile to see the standings for that prize.</p>
   <div class="prizes" id="prizes"></div>
+  <h2 class="sttl" id="st-title"></h2>
   <div class="panel scroll"><table class="hs" id="t-st"><thead><tr>
     <th class="l" data-k="rank" data-t="n">Rank</th><th class="l" data-k="owner">Owner</th><th class="l hm">Teams</th>
     <th data-k="w" data-t="n">W</th><th data-k="l" data-t="n">L</th><th data-k="pct" data-t="n">Win %</th>
@@ -179,9 +191,10 @@ h3.bw{font-family:var(--disp);font-size:22px;font-weight:400;letter-spacing:.6px
       <th class="l" data-k="rank" data-t="n">Rank</th><th class="l" data-k="owner">Owner</th>
       <th data-k="w" data-t="n">W</th><th data-k="l" data-t="n">L</th><th data-k="pct" data-t="n">Win %</th>
       <th data-k="pd" data-t="n">Pt Diff</th><th data-k="gp" data-t="n" class="hm">GP</th></tr></thead><tbody></tbody></table></div>
-    <div class="panel"><div class="chartbox"><canvas id="c-mo" aria-label="Win % by owner for the selected month"></canvas></div></div>
+    <div class="panel"><div class="hint" id="mo-hint" hidden>Click a name to highlight it. Click it again to show everyone.</div><div class="leg" id="mo-leg" hidden></div>
+      <div class="chartbox"><canvas id="c-mo" aria-label="Win % by owner for the selected month"></canvas></div></div>
   </div>
-  <h2>Teams this month</h2>
+  <h2 id="mt-title">Teams this month</h2>
   <div class="panel scroll compact"><table id="t-mt"><thead><tr><th class="l">Team</th><th>W</th><th>L</th><th>Win %</th><th>Pt Diff</th></tr></thead><tbody></tbody></table></div>
 </section>
 
@@ -223,7 +236,7 @@ h3.bw{font-family:var(--disp);font-size:22px;font-weight:400;letter-spacing:.6px
 var OC={'JOLLZ':'#d9480f','BAGS':'#b7791f','KEV':'#0b7285','KARDIAN':'#c2255c','ADAM B':'#2b8a3e',
         'ANT':'#6741d9','MARZ':'#c92a2a','DOM':'#343a40','FUR':'#8b5e34','PHIL':'#1c5fd4'};
 function oc(o){return OC[o]||'#ccc'}
-var D=null,charts={},curMonth=null,activeLeg=null;
+var D=null,charts={},curMonth=null,activeLeg=null,activeMo=null;
 function pct(v){return v==null?'-':(v>=1?'1.000':v.toFixed(3).replace(/^0/,''))}
 function sg(v){return v==null?'-':(v>0?'+'+v:''+v)}
 function cls(v){return v>0?'pos':(v<0?'neg':'dim')}
@@ -256,16 +269,25 @@ function sortable(id,rows,render){var t=document.getElementById(id);t.querySelec
     t.querySelectorAll('th').forEach(function(h){h.removeAttribute('aria-sort')});th.setAttribute('aria-sort',asc?'ascending':'descending');render(rows)})})}
 
 /* standings */
-function renderPrizes(){var h='';D.months.forEach(function(m){var who='',st='';
-  if(m.status==='final'){who=m.leaders.join(' / ');st='Winner'+(m.leaders.length>1?'s (split)':'')}
-  else if(m.status==='live'){who=m.leaders.length?m.leaders.join(' / '):'-';st=m.leaders.length?'Leading now':'In progress'}
-  else{who='-';st='Starts '+fdate(m.start)}
-  h+='<div class="prize'+(m.status==='live'?' live':'')+'"><div class="nm">'+m.label+'</div><div class="dates">'+fdate(m.start)+' to '+fdate(m.end)+'</div>'+
-     '<div class="amt">$'+m.prize+'</div><div class="who" style="color:'+(who&&who!=='-'?oc(m.leaders[0]):'var(--dim2)')+'">'+who+'</div><div class="st">'+st+'</div></div>'});
-  var L=D.standings.filter(function(r){return r.rank===1});
-  h+='<div class="prize champ"><div class="nm">Season champion</div><div class="dates">Full regular season</div><div class="amt">$'+D.champ_prize+'</div>'+
-     (D.games_counted?'<div class="who" style="color:'+oc(L[0].owner)+'">'+L.map(function(r){return r.owner}).join(' / ')+'</div><div class="st">'+(D.today>D.season_end?'Champion':'Leading now')+'</div></div>':'<div class="who dim">-</div><div class="st">Starts '+fdate(D.season_start)+'</div></div>');
-  document.getElementById('prizes').innerHTML=h}
+var stSel='season',stRows=[];
+function renderPrizes(){var L=D.standings.filter(function(r){return r.rank===1}),h='';
+  h+='<button type="button" class="prize champ'+(stSel==='season'?' sel':'')+'" data-v="season" aria-pressed="'+(stSel==='season')+'"><div class="nm">Season champion</div><div class="dates">Full regular season</div><div class="amt">$'+D.champ_prize+'</div>'+
+     (D.games_counted?'<div class="who" style="color:'+oc(L[0].owner)+'">'+L.map(function(r){return r.owner}).join(' / ')+'</div><div class="st">'+(D.today>D.season_end?'Champion':'Leading now')+'</div>':'<div class="who dim">-</div><div class="st">Starts '+fdate(D.season_start)+'</div>')+'</button>';
+  D.months.forEach(function(m){var who='',st='',up=m.status==='upcoming';
+    if(m.status==='final'){who=m.leaders.join(' / ');st='Winner'+(m.leaders.length>1?'s (split)':'')}
+    else if(m.status==='live'){who=m.leaders.length?m.leaders.join(' / '):'-';st=m.leaders.length?'Leading now':'In progress'}
+    else{who='-';st='Starts '+fdate(m.start)}
+    h+='<button type="button" class="prize'+(m.status==='live'?' live':'')+(up?' off':'')+(stSel===m.key?' sel':'')+'" data-v="'+m.key+'"'+(up?' disabled':'')+' aria-pressed="'+(stSel===m.key)+'"><div class="nm">'+m.label+'</div><div class="dates">'+fdate(m.start)+' to '+fdate(m.end)+'</div>'+
+       '<div class="amt">$'+m.prize+'</div><div class="who" style="color:'+(who&&who!=='-'?oc(m.leaders[0]):'var(--dim2)')+'">'+who+'</div><div class="st">'+st+'</div></button>'});
+  var el=document.getElementById('prizes');el.innerHTML=h;
+  el.querySelectorAll('.prize:not([disabled])').forEach(function(b){b.addEventListener('click',function(){stSel=b.dataset.v;renderPrizes();showSt()})})}
+function showSt(){var rows,title,sub;
+  if(stSel==='season'){rows=D.standings;title='Season standings';sub='Full regular season, '+fdate(D.season_start)+' to '+fdate(D.season_end)+' &middot; $'+D.champ_prize+' champion'}
+  else{var m=D.months.filter(function(x){return x.key===stSel})[0];rows=m.rows;title=m.label+' standings';
+    sub=fdate(m.start)+' to '+fdate(m.end)+' &middot; '+(m.status==='final'?'Final':'In progress')+' &middot; $'+m.prize+' prize &middot; only games in this month count'}
+  stRows.length=0;rows.forEach(function(r){stRows.push(r)});
+  document.querySelectorAll('#t-st th').forEach(function(h){h.removeAttribute('aria-sort')});
+  document.getElementById('st-title').innerHTML=title+'<small>'+sub+'</small>';renderSt(stRows)}
 function renderSt(rows){var top=D.standings[0].pct||1;document.querySelector('#t-st tbody').innerHTML=rows.map(function(r){
   return '<tr><td class="l rk">'+r.rank+'</td><td class="l own" style="color:'+oc(r.owner)+'">'+r.owner+'</td><td class="l hm"><div class="chips">'+r.teams.map(chip).join('')+'</div></td>'+
   '<td>'+r.w+'</td><td>'+r.l+'</td><td class="pct">'+pct(r.pct)+'<span class="bar" style="color:'+oc(r.owner)+'"><b style="width:'+(r.pct?Math.round(r.pct*100):0)+'%"></b></span></td>'+
@@ -294,10 +316,42 @@ function baseOpts(fmt){return{responsive:true,maintainAspectRatio:false,interact
 /* monthly */
 function renderTabs(){var live=D.months.filter(function(m){return m.status==='live'})[0];
   var last=D.months.filter(function(m){return m.status!=='upcoming'}).pop();curMonth=curMonth||(live||last||D.months[0]).key;
-  document.getElementById('mtabs').innerHTML=D.months.map(function(m){var st=m.status==='final'?'Final':m.status==='live'?'In progress':'Upcoming';
+  document.getElementById('mtabs').innerHTML='<button class="tab" role="tab" data-m="season" aria-selected="'+(curMonth==='season')+'">Season total<small>Month by month</small></button>'+D.months.map(function(m){var st=m.status==='final'?'Final':m.status==='live'?'In progress':'Upcoming';
     return '<button class="tab" role="tab" data-m="'+m.key+'" aria-selected="'+(m.key===curMonth)+'"'+(m.status==='upcoming'?' disabled':'')+'>'+m.label+' ('+m.short+')<small>'+st+'</small></button>'}).join('');
   document.querySelectorAll('.tab').forEach(function(b){b.addEventListener('click',function(){curMonth=b.dataset.m;renderTabs();renderMonth()})})}
-function renderMonth(){var m=D.months.filter(function(x){return x.key===curMonth})[0];var rows=m.rows.slice();
+var MO_HEAD='<tr><th class="l" data-k="rank" data-t="n">Rank</th><th class="l" data-k="owner">Owner</th><th data-k="w" data-t="n">W</th><th data-k="l" data-t="n">L</th><th data-k="pct" data-t="n">Win %</th><th data-k="pd" data-t="n">Pt Diff</th><th data-k="gp" data-t="n" class="hm">GP</th></tr>',
+    MT_HEAD='<tr><th class="l">Team</th><th>W</th><th>L</th><th>Win %</th><th>Pt Diff</th></tr>';
+function hc(x){return x&&x.gp?'<td class="heat2" style="'+heat(x.pct)+'">'+pct(x.pct)+'<small>'+x.w+'-'+x.l+'</small></td>':'<td class="heat2 dim">-</td>'}
+/* Season total: every started month side by side, plus the season */
+function renderSeasonTrend(){var ms=D.months.filter(function(m){return m.status!=='upcoming'}),owners=D.standings.map(function(r){return r.owner});
+  document.getElementById('mcallout').innerHTML='<div class="callout"><span>Month by month: each cell is that month\'s win %, with the record below. The last column is the full season.</span></div>';
+  document.querySelector('.split').classList.add('one');
+  var head='<th class="l">Owner</th>'+ms.map(function(m){return '<th class="c">'+m.label.replace('Month ','M')+'<br><span class="dim" style="font-weight:500">'+m.short+'</span></th>'}).join('')+'<th class="c">Season</th>';
+  var t=document.getElementById('t-mo'),c=t.cloneNode(false);t.parentNode.replaceChild(c,t);
+  c.innerHTML='<thead><tr>'+head+'</tr></thead><tbody>'+D.standings.map(function(r){
+    return '<tr><td class="l own" style="color:'+oc(r.owner)+'">'+r.owner+'</td>'+ms.map(function(m){return hc(m.rows.filter(function(x){return x.owner===r.owner})[0])}).join('')+hc(r)+'</tr>'}).join('')+'</tbody>';
+  var leg=document.getElementById('mo-leg');leg.hidden=false;document.getElementById('mo-hint').hidden=false;
+  leg.innerHTML=owners.map(function(o){return '<button type="button" class="leg-item" data-o="'+o+'"><span class="dot" style="background:'+oc(o)+'"></span>'+o+'</button>'}).join('');
+  leg.querySelectorAll('.leg-item').forEach(function(b){b.addEventListener('click',function(){activeMo=(activeMo===b.dataset.o)?null:b.dataset.o;styleMo()})});
+  if(charts.mo)charts.mo.destroy();
+  var opts=baseOpts(function(v){return pct(v)});opts.plugins.legend={display:false};
+  charts.mo=new Chart(document.getElementById('c-mo'),{type:'line',data:{labels:ms.map(function(m){return m.label+' ('+m.short+')'}),
+    datasets:owners.map(function(o){return{label:o,data:ms.map(function(m){var x=m.rows.filter(function(y){return y.owner===o})[0];return x?x.pct:null}),borderColor:oc(o),backgroundColor:oc(o),borderWidth:2,pointRadius:4,spanGaps:true}})},options:opts});styleMo();
+  document.getElementById('mt-title').textContent='Teams by month';
+  document.querySelector('#t-mt thead').innerHTML='<tr><th class="l">Team</th>'+ms.map(function(m){return '<th class="c">'+m.label.replace('Month ','M')+'</th>'}).join('')+'<th class="c">Season</th></tr>';
+  var h='',n=ms.length+2;D.standings.forEach(function(r){h+='<tr class="grp"><td class="l" colspan="'+n+'" style="color:'+oc(r.owner)+'">'+r.owner+'</td></tr>';
+    r.teams.forEach(function(a){var tm=teamByAbbr(a);h+='<tr><td class="l"><strong>'+tm.abbr+'</strong> <span class="dim hm">'+tm.name+'</span></td>'+ms.map(function(m){return hc(tm.monthly[m.key])}).join('')+hc(tm)+'</tr>'})});
+  document.querySelector('#t-mt tbody').innerHTML=h}
+function styleMo(){var c=charts.mo;if(!c||c.config.type!=='line')return;
+  c.data.datasets.forEach(function(d){var col=oc(d.label),on=activeMo===d.label,dim=activeMo&&!on;
+    d.borderColor=dim?col+'30':col;d.backgroundColor=dim?col+'30':col;d.pointBackgroundColor=dim?col+'30':col;d.borderWidth=on?4:(dim?1.5:2);d.pointRadius=on?6:4;d.order=on?0:1});
+  c.update('none');
+  document.querySelectorAll('#mo-leg .leg-item').forEach(function(b){var o=b.dataset.o;b.classList.toggle('ldim',!!activeMo&&activeMo!==o);b.classList.toggle('lhi',activeMo===o)})}
+function renderMonth(){if(curMonth==='season'){renderSeasonTrend();return}
+  document.querySelector('.split').classList.remove('one');document.getElementById('mo-leg').hidden=true;document.getElementById('mo-hint').hidden=true;
+  document.getElementById('mt-title').textContent='Teams this month';
+  document.querySelector('#t-mo').innerHTML='<thead>'+MO_HEAD+'</thead><tbody></tbody>';document.querySelector('#t-mt thead').innerHTML=MT_HEAD;
+  var m=D.months.filter(function(x){return x.key===curMonth})[0];var rows=m.rows.slice();
   if(!m.leaders.length){document.getElementById('mcallout').innerHTML='<div class="callout"><span>No games final yet this month.</span><span class="dim">'+fdate(m.start)+' to '+fdate(m.end)+'</span></div>'}
   var lead=m.leaders.map(function(o){return '<strong style="color:'+oc(o)+'">'+o+'</strong>'}).join(' and ');
   if(m.leaders.length)document.getElementById('mcallout').innerHTML='<div class="callout"><span>'+(m.status==='final'?'Final: '+lead+(m.leaders.length>1?' split':' wins')+' $'+m.prize:'Leading: '+lead+'. Month ends '+fdate(m.end)+'.')+'</span><span class="dim">'+fdate(m.start)+' to '+fdate(m.end)+'</span></div>';
@@ -358,7 +412,7 @@ function renderRules(){var pay=D.months.map(function(m){return '<li><strong>'+m.
   '<h2>Fine print</h2><p>Rosters are locked for the season, no trades. Anything the rules do not cover is decided by the commissioner.</p>'}
 
 function init(d){D=d;document.getElementById('upd').textContent='Updated '+d.updated+(d.data_through?', games through '+fdate(d.data_through):'');
-  renderPrizes();var st=D.standings.slice();renderSt(st);sortable('t-st',st,renderSt);renderRace();
+  renderPrizes();sortable('t-st',stRows,renderSt);showSt();renderRace();
   renderTabs();renderMonth();var tm=D.teams.slice();renderTeams(tm);sortable('t-tm',tm,renderTeams);renderDumb();
   renderBW();var dv=D.draft_value.slice();renderDV(dv);sortable('t-dv',dv,renderDV);renderRules();
   var n=document.getElementById('notice');
